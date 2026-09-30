@@ -1,0 +1,16 @@
+services:
+  safka:
+    build:
+      context: .
+      dockerfile: docker/Dockerfile.local
+    ports:
+      - "9000:9000"
+      - "8080:8080"
+    environment:
+      SAFKA_PARTITIONS: 3
+      SAFKA_RETENTION: 1000
+      SAFKA_DATA_DIR: /var/lib/safka
+    volumes:
+      - safka-data:/var/lib/safka
+volumes:
+  safka-data:

@@ -117,7 +117,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "my-kafka"
+name = "safka"
 version = "0.1.0"
 dependencies = [
  "anyhow",

@@ -1,5 +1,8 @@
 [package]
-name = "my-kafka"
+name = "safka"
+description = "An educational, durable Kafka-inspired message broker built with Rust and Tokio."
+authors = ["Naman"]
+repository = "https://github.com/Naman09back/Safka"
 version = "0.1.0"
 edition = "2021"
 

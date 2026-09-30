@@ -13,10 +13,10 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 
 WORKDIR /app
 
-COPY --from=builder /app/target/release/my-kafka .
+COPY --from=builder /app/target/release/safka .
 
 ENV TERM xterm-256color
 
 EXPOSE 9000
 
-ENTRYPOINT ["./my-kafka"]
+ENTRYPOINT ["./safka"]

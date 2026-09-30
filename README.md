@@ -1,140 +1,96 @@
-# 🦀 Safka - A Kafka-like Message Broker in Rust
+# Safka
 
-**Safka** (short for *small Kafka*) is a lightweight, high-performance message broker inspired by Apache Kafka, built from scratch in **Rust** using the **Tokio** asynchronous runtime.
+> An educational, durable, Kafka-inspired message broker built from scratch in Rust.
 
-This project is developed to understand and explore the internals of distributed messaging systems like Kafka including producers, consumers, partitions, consumer groups, and message offsets.
+![Rust](https://img.shields.io/badge/Rust-2021-ed6a35?logo=rust) ![Tokio](https://img.shields.io/badge/runtime-Tokio-4c8eda) ![Protocol](https://img.shields.io/badge/protocol-NDJSON-7c3aed)
 
----
+Safka is a deliberately small event-streaming broker for learning the mechanics behind partitions, offsets, consumer groups, rebalancing, and append-only logs. It is **not Kafka-compatible and is not intended for production workloads**. It is a systems-design project with a browser dashboard that makes its state easy to explore.
 
-## ✨ Features
+## Why it is interesting
 
-- Built with **Rust** and **Tokio** for high performance and concurrency
-- Support for **multiple partitions** per topic using circular queue data structure
-- **Round-robin message routing** across partitions
-- **Multiple consumer groups**, each maintaining independent offsets using HashMap
-- Persistent, append-only message storage (coming soon)
-- Consumer **rebalancing** logic 
-- Dockerized for easy development and testing
+- **Durable append-only logs** — each topic partition writes NDJSON records to disk and restores its offset after restart.
+- **Multi-topic, partitioned routing** — topics are created lazily; producers can select a partition or use round-robin routing.
+- **Consumer groups** — consumers in the same topic/group split partitions and rebalance when membership changes.
+- **Explicit wire protocol** — newline-delimited JSON avoids relying on arbitrary TCP packet boundaries.
+- **Built-in admin dashboard** — inspect topics, partition offsets, and retained records at `http://localhost:8080`.
+- **Quality gates** — unit tests plus GitHub Actions formatting, linting, and test checks.
 
----
+## Architecture
 
-## 📐 Architecture Overview
+```text
+NDJSON producer ──> TCP :9000 ──> Topic ──> Partition log (.jsonl)
+                                      │              │
+                                      └── consumer groups / offsets
 
-The architecture of Safka consists of:
-
-- **Producers**: Send messages to a topic
-- **Broker**: Accepts incoming messages and routes them to partitions
-- **Partitions**: Circular queue-based storage units inside each topic for efficient message buffering
-- **Consumers**: Receive messages from specific partitions
-- **Consumer Groups**: Multiple consumers grouped logically to consume the same topic independently
-- **Offset Management**: Each consumer group maintains its own offset per partition using HashMap for fast lookups
-
-The system leverages two key data structures:
-- **Circular Queue**: For efficient message storage and retrieval within each partition
-- **HashMap**: For fast offset tracking and consumer group management
-
-See the image below for the visual representation:
-![Architecture Diagram](./image/arc.png)
-
----
-
-## 🚀 Installation
-
-### 🛠️ Requirements
-
-- Rust (>= 1.70)
-- Cargo
-- Docker (optional, for containerized deployment)
-
-### 🔧 Clone & Build
-
-```bash
-git clone https://github.com/your-username/safka.git
-cd safka
-cargo build --release
+Browser ─────────> HTTP :8080 ──> /api/v1/topics ──> live dashboard
 ```
 
-### 🐳 Run with Docker
+## Run it
 
-```bash
-docker build -t safka -f docker/Dockerfile.local .
-docker run -p 9000:9000 safka
-```
-
----
-
-## ⚙️ Usage
-
-### 🧑‍💻 Start the Broker
+### Local Rust toolchain
 
 ```bash
 cargo run
+# Dashboard: http://localhost:8080
 ```
 
-By default, the broker listens on `0.0.0.0:9000`.
+### Docker
 
----
-
-## 📁 Project Structure
-
-```
-.
-├── arc.png                  # Architecture diagram
-├── Cargo.lock
-├── Cargo.toml               # Rust project metadata
-├── docker/
-│   └── Dockerfile.local     # Dockerfile for local development
-├── README.md
-└── src/
-    ├── circularBuffer.rs    # Circular queue implementation for partition storage
-    ├── deserializer.rs      # Protocol decoding logic
-    ├── groups.rs            # Consumer group tracking and offset management with HashMap
-    ├── handler.rs           # Main TCP request handler
-    ├── main.rs              # App entry point
-    ├── partitionManager.rs  # Partition routing & management with circular queue
-    └── server.rs            # Core TCP server
+```bash
+docker compose up --build
 ```
 
----
+The broker persists logs beneath `data/` locally, or in the named Docker volume. Configuration is environment-based so it works in terminals, containers, and CI:
 
-## 🔧 Core Data Structures
+| Variable | Default | Meaning |
+| --- | --- | --- |
+| `SAFKA_PORT` | `9000` | TCP broker port |
+| `SAFKA_HTTP_PORT` | `8080` | Dashboard/admin port |
+| `SAFKA_DATA_DIR` | `data` | Directory for partition logs |
+| `SAFKA_PARTITIONS` | `3` | Partitions created per new topic |
+| `SAFKA_RETENTION` | `1000` | In-memory records retained per partition |
 
-### Circular Queue
-Each partition uses a circular queue for efficient message storage:
-- **Fixed-size buffer** for memory management
-- **FIFO (First In, First Out)** message ordering
-- **Constant time** O(1) insertion and removal
-- **Wrap-around behavior** for continuous operation
+## Try the protocol
 
-### HashMap
-Used for offset,consumer and consumer group management:
-- **Fast lookups** O(1) average case for consumer group offsets
-- **Efficient storage** of partition-to-offset mappings
-- **Dynamic scaling** as consumer groups are added/removed
+Every TCP request and response is one JSON object followed by a newline (NDJSON). This makes the protocol safe for partial or batched TCP reads.
 
----
+Produce two messages:
 
-## 🤝 Contributing
+```bash
+printf '{"type":"produce","topic":"orders","key":"42","value":"created"}\n' | nc localhost 9000
+printf '{"type":"produce","topic":"orders","value":"paid","partition":1}\n' | nc localhost 9000
+```
 
-1. Fork the repository
-2. Create your feature branch:
-   ```bash
-   git checkout -b my-feature
-   ```
-3. Commit your changes:
-   ```bash
-   git commit -m 'Add some feature'
-   ```
-4. Push to the branch:
-   ```bash
-   git push origin my-feature
-   ```
-5. Open a pull request 🚀
+Example acknowledgement:
 
----
+```json
+{"type":"ack","topic":"orders","partition":0,"offset":0}
+```
 
-## 📬 Contact
+Start a consumer (it remains connected and streams records):
 
-For questions, issues, or contributions, please open an issue on GitHub or reach out via:
+```bash
+printf '{"type":"subscribe","topic":"orders","group":"billing","consumer":"worker-1","from":"earliest"}\n' | nc localhost 9000
+```
 
-📧 raj96yt@gmail.com
+Use `"from":"latest"` to begin with future records. Send `{"type":"ping"}` for a liveness response. The lightweight HTTP API exposes `GET /health` and `GET /api/v1/topics`.
+
+## Design notes and limits
+
+Safka intentionally favors clarity over feature parity. It has no replication, leader election, authentication, network encryption, compaction, transactional writes, durable group-offset storage, or backpressure controls. In-memory retention is bounded, while the append-only log remains on disk. Those omissions are explicit next steps—not hidden claims.
+
+## Development
+
+```bash
+cargo fmt --check
+cargo clippy -- -D warnings
+cargo test
+```
+
+## Roadmap
+
+- [ ] Persist committed consumer-group offsets
+- [ ] Segment log rotation and retention cleanup
+- [ ] Bounded client queues and backpressure
+- [ ] Authentication and TLS
+- [ ] Replication and leader election
