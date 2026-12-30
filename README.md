@@ -1,6 +1,6 @@
 # Safka
 
-> An educational, durable, Kafka-inspired message broker built from scratch in Rust.
+An educational, Kafka-inspired message broker built in Rust. Maintained by [Naman](https://github.com/Naman09back).
 
 ![Rust](https://img.shields.io/badge/Rust-2021-ed6a35?logo=rust) ![Tokio](https://img.shields.io/badge/runtime-Tokio-4c8eda) ![Protocol](https://img.shields.io/badge/protocol-NDJSON-7c3aed)
 
@@ -12,7 +12,7 @@ Safka is a deliberately small event-streaming broker for learning the mechanics 
 - **Multi-topic, partitioned routing** — topics are created lazily; producers can select a partition or use round-robin routing.
 - **Consumer groups** — consumers in the same topic/group split partitions and rebalance when membership changes.
 - **Explicit wire protocol** — newline-delimited JSON avoids relying on arbitrary TCP packet boundaries.
-- **Built-in admin dashboard** — inspect topics, partition offsets, and retained records at `http://localhost:8080`.
+- **Built-in admin dashboard** — inspect topics, partition offsets, and retained record counts at `http://localhost:8080`.
 - **Quality gates** — unit tests plus GitHub Actions formatting, linting, and test checks.
 
 ## Architecture
@@ -26,6 +26,8 @@ Browser ─────────> HTTP :8080 ──> /api/v1/topics ──> l
 ```
 
 ## Run it
+
+Use a dedicated data directory and a single broker process. Keep the partition count stable when reusing logs. Both ports are published on localhost by default.
 
 ### Local Rust toolchain
 
@@ -44,6 +46,7 @@ The broker persists logs beneath `data/` locally, or in the named Docker volume.
 
 | Variable | Default | Meaning |
 | --- | --- | --- |
+| `SAFKA_HOST` | `127.0.0.1` | Bind address (Docker binds all container interfaces) |
 | `SAFKA_PORT` | `9000` | TCP broker port |
 | `SAFKA_HTTP_PORT` | `8080` | Dashboard/admin port |
 | `SAFKA_DATA_DIR` | `data` | Directory for partition logs |
@@ -70,27 +73,33 @@ Example acknowledgement:
 Start a consumer (it remains connected and streams records):
 
 ```bash
-printf '{"type":"subscribe","topic":"orders","group":"billing","consumer":"worker-1","from":"earliest"}\n' | nc localhost 9000
+(printf '{"type":"subscribe","topic":"orders","group":"billing","consumer":"worker-1","from":"earliest"}\n'; cat) | nc localhost 9000
 ```
 
-Use `"from":"latest"` to begin with future records. Send `{"type":"ping"}` for a liveness response. The lightweight HTTP API exposes `GET /health` and `GET /api/v1/topics`.
+Keep the TCP connection open in both directions after subscribing. Additional input ends the subscription. Use `"from":"latest"` for future records in a new group. Saved offsets take precedence over this setting. Group IDs must be 1?96 bytes and consumer IDs 1?128 bytes. Send `{"type":"ping"}` for a liveness response. The lightweight HTTP API exposes `GET /health` and `GET /api/v1/topics`.
 
 ## Design notes and limits
 
-Safka intentionally favors clarity over feature parity. It has no replication, leader election, authentication, network encryption, compaction, transactional writes, durable group-offset storage, or backpressure controls. In-memory retention is bounded, while the append-only log remains on disk. Those omissions are explicit next steps—not hidden claims.
+The broker syncs partition logs before acknowledging writes. It restores topics on startup and serves only the retained tail of each partition. A lagging consumer skips older records. Disk logs grow until you archive them offline.
+
+After each record is written to a subscriber socket, Safka saves the next group offset in the topic directory. A socket write cannot confirm application processing. Disconnects or rebalances can cause missed or repeated deliveries. Use a new group name to replay retained records.
+
+Commands are limited to 1 MiB including the newline. Delivery reads up to 16 records per batch and times out stalled writes after 10 seconds. Disk operations are synchronous. Use trusted local clients. Safka has no authentication, TLS, transactions or replication.
 
 ## Development
 
 ```bash
 cargo fmt --check
-cargo clippy -- -D warnings
-cargo test
+cargo clippy --locked --all-targets -- -D warnings
+cargo test --locked
+cargo build --locked
+# TCP and HTTP integration test with Node.js 22+
+node --test tests/broker.mjs
 ```
 
 ## Roadmap
 
-- [ ] Persist committed consumer-group offsets
 - [ ] Segment log rotation and retention cleanup
-- [ ] Bounded client queues and backpressure
+- [ ] Consumer acknowledgements and configurable delivery windows
 - [ ] Authentication and TLS
 - [ ] Replication and leader election

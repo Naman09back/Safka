@@ -1,1 +1,91 @@
-<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Safka | Broker Dashboard</title><style>body{margin:0;background:#0b1020;color:#e8ecf7;font:16px system-ui,sans-serif}main{max-width:960px;margin:auto;padding:52px 24px}h1{font-size:3rem;margin:0}.tag{color:#7dd3fc}.sub{color:#aab5cc;max-width:650px;line-height:1.6}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:16px;margin-top:32px}.card{background:#151d35;border:1px solid #263151;border-radius:14px;padding:18px}.count{font-size:2rem;color:#a7f3d0}table{width:100%;border-collapse:collapse;margin-top:28px;background:#151d35;border-radius:14px;overflow:hidden}th,td{padding:14px;text-align:left;border-bottom:1px solid #263151}th{color:#aab5cc}code{background:#202b4b;padding:2px 6px;border-radius:4px}</style></head><body><main><p class="tag">SAFKA / LIVE BROKER</p><h1>Event streaming,<br>made visible.</h1><p class="sub">A durable, Kafka-inspired broker built in Rust. This dashboard refreshes directly from the broker admin API.</p><section class="grid"><article class="card"><div class="count" id="topics">–</div><div>active topics</div></article><article class="card"><div class="count" id="records">–</div><div>records retained in memory</div></article><article class="card"><div class="count" id="partitions">–</div><div>partitions</div></article></section><table><thead><tr><th>Topic</th><th>Partition</th><th>Next offset</th><th>Retained</th></tr></thead><tbody id="rows"><tr><td colspan="4">Loading broker state…</td></tr></tbody></table><p class="sub">Admin endpoint: <code>/api/v1/topics</code> · Health check: <code>/health</code></p></main><script>async function refresh(){try{let t=await fetch('/api/v1/topics').then(r=>r.json()),p=t.flatMap(x=>x.partitions.map(y=>({...y,topic:x.name})));topics.textContent=t.length;partitions.textContent=p.length;records.textContent=p.reduce((a,x)=>a+x.retained_records,0);rows.innerHTML=p.map(x=>`<tr><td>${x.topic}</td><td>${x.id}</td><td>${x.next_offset}</td><td>${x.retained_records}</td></tr>`).join('')||'<tr><td colspan="4">No topics yet—produce your first record.</td></tr>'}catch(e){rows.innerHTML='<tr><td colspan="4">Broker unavailable</td></tr>'}}refresh();setInterval(refresh,2000)</script></body></html>
+﻿<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Safka | Broker dashboard</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#0a121b;color:#eef5fb;font:16px/1.5 system-ui,sans-serif}
+main{max-width:1040px;margin:auto;padding:28px 5%}
+header,footer,.toolbar{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+header{padding-bottom:24px;border-bottom:1px solid #263748;font-size:21px;font-weight:700}
+svg{vertical-align:middle;margin-right:10px}
+small,footer,th,label,article{color:#a7b9cd;font-size:14px;font-weight:400}
+#status{color:#64e4c0}#status.offline{color:#ffb47e}
+h1{font-size:clamp(28px,5vw,40px);letter-spacing:-.04em;margin:40px 0 20px}
+section{display:grid;grid-template-columns:repeat(3,1fr);gap:14px}
+article,.panel{border:1px solid #293949;background:#111e2a;border-radius:12px}
+article{padding:20px}strong{display:block;font:500 34px/1.6 monospace;color:#fff}
+.toolbar{margin:30px 0 12px}h2{font-size:20px;margin:0}
+input{background:#0a121b;color:inherit;padding:10px;border:1px solid #42596c;border-radius:6px}
+.panel{overflow:auto}table{width:100%;border-collapse:collapse;text-align:right;font-variant-numeric:tabular-nums}
+td,th{padding:14px 18px;white-space:nowrap}td{border-top:1px solid #293949}
+td:first-child,th:first-child{text-align:left}td:first-child{color:#79e3cf;font-family:monospace}
+footer{margin-top:24px}a{color:#a7b9cd}
+@media(max-width:540px){section{gap:6px}article{padding:10px;font-size:12px}strong{font-size:23px}td,th{padding:10px}}
+</style>
+</head>
+<body>
+<main>
+<header><span><svg aria-hidden="true" width="32" height="32" viewBox="0 0 32 32" fill="none" stroke="#64e4c0" stroke-width="4" stroke-linecap="round"><path d="M4 8h19M9 16h19M4 24h19"/></svg>Safka</span><small role="status" id="status">Connecting...</small></header>
+<h1>Broker overview</h1>
+<section aria-label="Totals">
+<article>Topics<strong id="topics">-</strong></article>
+<article>Partitions<strong id="partitions">-</strong></article>
+<article>Retained records<strong id="records">-</strong></article>
+</section>
+<div class="toolbar"><h2>Partition offsets</h2><input type="search" id="filter" aria-label="Filter by topic" placeholder="Filter by topic"></div>
+<div class="panel">
+<table>
+<thead><tr><th>Topic</th><th>Partition</th><th>Next offset</th><th>Retained</th></tr></thead>
+<tbody id="rows"></tbody>
+</table>
+</div>
+<footer><span>Safka &middot; Maintained by <a href="https://github.com/Naman09back/Safka">Naman</a></span><span><a href="/api/v1/topics">Topics API</a> &nbsp; <a href="/health">Health check</a></span></footer>
+</main>
+<script>
+const el = id => document.getElementById(id);
+let partitions = [];
+function render() {
+  const filter = el('filter').value.toLowerCase();
+  const rows = document.createDocumentFragment();
+  for (const p of partitions) {
+    if (!p.topic.toLowerCase().includes(filter)) continue;
+    const row = document.createElement('tr');
+    for (const value of [p.topic, p.id, p.next_offset, p.retained_records]) {
+      row.insertCell().textContent = value;
+    }
+    rows.append(row);
+  }
+  if (!rows.childElementCount) {
+    const cell = document.createElement('tr').insertCell();
+    cell.colSpan = 4;
+    cell.textContent = partitions.length ? 'No matching topics' : 'Publish a record to see its topic here.';
+    rows.append(cell.parentNode);
+  }
+  el('rows').replaceChildren(rows);
+}
+async function refresh() {
+  try {
+    const response = await fetch('/api/v1/topics', {signal:AbortSignal.timeout(5000)});
+    if (!response.ok) throw Error();
+    const topics = await response.json();
+    partitions = topics.flatMap(t => t.partitions.map(p => ({...p,topic:t.name})));
+    el('topics').textContent = topics.length;
+    el('partitions').textContent = partitions.length;
+    el('records').textContent = partitions.reduce((sum,p) => sum+p.retained_records,0);
+    render();
+    el('status').className = '';
+    el('status').textContent = 'Live · ' + new Date().toLocaleTimeString();
+  } catch {
+    el('status').className = 'offline';
+    el('status').textContent = 'Offline · Data may be stale';
+  }
+  setTimeout(refresh,2000);
+}
+el('filter').addEventListener('input',render);
+refresh();
+</script>
+</body>
+</html>
